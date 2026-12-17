@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "65062414812",
+    "project_id": "projcomptmobile3",
+    "storage_bucket": "projcomptmobile3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:65062414812:android:525682c5738a9f691ac719",
+        "android_client_info": {
+          "package_name": "com.padelrental.padel_rental"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAm6xXqWzWb-a-6n44n035x-YcuH8fPGFM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
