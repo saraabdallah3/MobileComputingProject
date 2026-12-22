@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 class AppUser {
   const AppUser({
     required this.id,
+    this.docId,
     required this.name,
     required this.email,
     required this.phone,
@@ -11,6 +12,7 @@ class AppUser {
   });
 
   final String id;
+  final String? docId;
   final String name;
   final String email;
   final String phone;
@@ -20,9 +22,12 @@ class AppUser {
   bool get isOwner => role == 'owner';
 
   factory AppUser.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data() ?? {};
+    final data = doc.data() ?? const <String, dynamic>{};
+    final rawUid = data['uid'];
+    final authUid = rawUid is String ? rawUid.trim() : '';
     return AppUser(
-      id: doc.id,
+      id: authUid.isNotEmpty ? authUid : doc.id,
+      docId: doc.id,
       name: data['name'] as String? ?? '',
       email: data['email'] as String? ?? '',
       phone: data['phone'] as String? ?? '',
