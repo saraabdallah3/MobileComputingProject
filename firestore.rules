@@ -1,0 +1,123 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return signedIn() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid))
+          .data.role == 'owner';
+    }
+
+    function validEquipment(data) {
+      return data.availableQuantity is int
+        && data.totalQuantity is int
+        && data.availableQuantity >= 0
+        && data.totalQuantity >= 0
+        && data.availableQuantity <= data.totalQuantity
+        && data.pricePerDay is number
+        && data.pricePerDay > 0;
+    }
+
+    // A player may only lower the stock of an item, and only together with a
+    // new rental of their own for exactly that quantity at the current price.
+    function rentsStock(equipmentId) {
+      let rental = /databases/$(database)/documents/rentals/$(request.resource.data.lastRentalId);
+      return signedIn()
+        && validEquipment(resource.data)
+        && validEquipment(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['availableQuantity', 'lastRentalId'])
+        && !exists(rental)
+        && getAfter(rental).data.userId == request.auth.uid
+        && getAfter(rental).data.items[equipmentId].quantity is int
+        && getAfter(rental).data.items[equipmentId].quantity > 0
+        && getAfter(rental).data.items[equipmentId].pricePerDay
+             == resource.data.pricePerDay
+        && request.resource.data.availableQuantity
+             == resource.data.availableQuantity
+                - getAfter(rental).data.items[equipmentId].quantity
+        && request.resource.data.availableQuantity >= 0;
+    }
+
+    // Keep these names and status values aligned with RentalService's payload.
+    function validRentalCreate() {
+      return signedIn()
+        && request.resource.data.keys().hasAll([
+          'userId', 'userName', 'userPhone', 'items', 'days', 'total',
+          'status', 'rentedAt', 'returnedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'userId', 'userName', 'userPhone', 'items', 'days', 'total',
+          'status', 'rentedAt', 'returnedAt'
+        ])
+        && request.resource.data.userId is string
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.userName is string
+        && request.resource.data.userName.size() > 0
+        && request.resource.data.userPhone is string
+        && request.resource.data.userPhone.size() > 0
+        && request.resource.data.status == 'rented'
+        && request.resource.data.rentedAt == request.time
+        && request.resource.data.returnedAt == null
+        && request.resource.data.days is int
+        && request.resource.data.days >= 1
+        && request.resource.data.days <= 30
+        && request.resource.data.items is map
+        && request.resource.data.items.size() >= 1
+        && request.resource.data.items.size() <= 8
+        && request.resource.data.total is number
+        && request.resource.data.total > 0;
+    }
+
+    function ownerReturnUpdate() {
+      return isOwner()
+        && resource.data.status == 'rented'
+        && resource.data.returnedAt == null
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasAll(['status', 'returnedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'returnedAt'])
+        && request.resource.data.status == 'returned'
+        && request.resource.data.returnedAt == request.time;
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn() && (request.auth.uid == userId || isOwner());
+      // Nobody can register themselves as an owner.
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.role == 'player';
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.role == resource.data.role;
+      allow delete: if false;
+    }
+
+    match /categories/{categoryId} {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+
+    match /equipment/{equipmentId} {
+      allow read: if signedIn();
+      allow create: if isOwner() && validEquipment(request.resource.data);
+      allow update: if (isOwner() && validEquipment(request.resource.data))
+        || rentsStock(equipmentId);
+      allow delete: if isOwner()
+        && validEquipment(resource.data)
+        && resource.data.availableQuantity == resource.data.totalQuantity;
+    }
+
+    match /rentals/{rentalId} {
+      allow read: if signedIn()
+        && (resource.data.userId == request.auth.uid || isOwner());
+      allow create: if validRentalCreate();
+      allow update: if ownerReturnUpdate();
+      allow delete: if false;
+    }
+  }
+}
