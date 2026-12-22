@@ -13,11 +13,20 @@ class AuthService {
 
   Stream<User?> get authChanges => _auth.authStateChanges();
 
-  Stream<AppUser?> userStream(String uid) => _db
-      .collection('users')
-      .doc(uid)
-      .snapshots()
-      .map((doc) => doc.exists ? AppUser.fromDoc(doc) : null);
+  Stream<AppUser?> userStream(String uid) =>
+      _db.collection('users').doc(uid).snapshots().asyncExpand((doc) {
+        if (doc.exists) return Stream.value(AppUser.fromDoc(doc));
+        return _db
+            .collection('users')
+            .where('uid', isEqualTo: uid)
+            .limit(1)
+            .snapshots()
+            .map(
+              (matches) => matches.docs.isEmpty
+                  ? null
+                  : AppUser.fromDoc(matches.docs.first),
+            );
+      });
 
   /// Called once at start-up. Firebase keeps users signed in by default, so
   /// we sign out here if "Remember me" was left unchecked.
@@ -57,6 +66,7 @@ class AuthService {
     required String phone,
     required String password,
     required DateTime birthDate,
+    String role = 'player',
   }) async {
     final credential = await _auth.createUserWithEmailAndPassword(
       email: email,
@@ -64,13 +74,35 @@ class AuthService {
     );
     final user = credential.user!;
     try {
-      await _db.collection('users').doc(user.uid).set({
-        'name': name,
-        'email': user.email,
-        'phone': phone,
-        'birthDate': Timestamp.fromDate(birthDate),
-        'role': 'player', // Owners are promoted from the Firebase console.
-        'createdAt': FieldValue.serverTimestamp(),
+      final isOwner = role == 'owner';
+      final profileRole = isOwner ? 'owner' : 'player';
+      final counterField = isOwner ? 'users_owner' : 'users_user';
+      final prefix = isOwner ? 'owner' : 'user';
+      final users = _db.collection('users');
+      await _db.runTransaction((transaction) async {
+        final counterRef = _db.collection('metadata').doc('counters');
+        final counterSnapshot = await transaction.get(counterRef);
+        final counters = counterSnapshot.data() ?? <String, dynamic>{};
+        var nextNumber = ((counters[counterField] as num?)?.toInt() ?? 0) + 1;
+        var profileId = '';
+        while (true) {
+          profileId = '${prefix}_${nextNumber.toString().padLeft(3, '0')}';
+          final existing = await transaction.get(users.doc(profileId));
+          if (!existing.exists) break;
+          nextNumber++;
+        }
+        transaction.set(counterRef, {
+          counterField: nextNumber,
+        }, SetOptions(merge: true));
+        transaction.set(users.doc(profileId), {
+          'uid': user.uid,
+          'name': name,
+          'email': user.email,
+          'phone': phone,
+          'birthDate': Timestamp.fromDate(birthDate),
+          'role': profileRole,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
       });
     } catch (_) {
       // Do not leave an account without a profile behind.
