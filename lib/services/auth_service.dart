@@ -28,12 +28,13 @@ class AuthService {
             );
       });
 
-  /// Called once at start-up. Firebase keeps users signed in by default, so
-  /// we sign out here if "Remember me" was left unchecked.
   Future<void> applyRememberMe() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (!(prefs.getBool(_rememberKey) ?? false)) await _auth.signOut();
+  final prefs = await SharedPreferences.getInstance();
+  final remember = prefs.getBool(_rememberKey) ?? false;
+  if (!remember) {
+    await _auth.signOut();
   }
+}
 
   Future<String> rememberedEmail() async {
     final prefs = await SharedPreferences.getInstance();
